@@ -195,6 +195,7 @@ async def run_pr_command(
     platform: str = "github",
     pr_title: str = "",
     user_id: int | str | None = None,
+    on_review_started=None,
 ) -> None:
     """Platform-neutral handler for an @-mention command on a PR/MR.
 
@@ -266,6 +267,8 @@ async def run_pr_command(
             "review-rest on %s by @%s — %d file(s)", pr_url, actor, len(progress.skipped_paths)
         )
         try:
+            if on_review_started is not None:
+                await on_review_started()
             await engine.review_pr(pr_url)
             review_tracker.complete(repo_full, number)
         except Exception as exc:
@@ -285,6 +288,8 @@ async def run_pr_command(
             return
         logger.info("Re-review triggered for %s by @%s", pr_url, actor)
         try:
+            if on_review_started is not None:
+                await on_review_started()
             await engine.review_pr(pr_url)
             review_tracker.complete(repo_full, number)
         except Exception as exc:

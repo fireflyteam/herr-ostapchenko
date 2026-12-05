@@ -469,6 +469,13 @@ async def dispatch_github_event(
     Mirrors ``dispatch_gitlab_event`` — self-authored events are ignored to
     avoid review loops.
     """
+    from mira.platforms.github.auth import installation_allowed
+
+    installation_id = (payload.get("installation") or {}).get("id")
+
+    if event != "ping" and not installation_allowed(installation_id):
+        logger.info("Rejected unapproved installation: %s", installation_id)
+        return "not_approved"
     action = payload.get("action", "")
     cfg = load_config()
 
@@ -676,6 +683,41 @@ async def handle_comment(
         provider = create_provider(
             "github", partial(app_auth.get_installation_token, installation_id)
         )
+        async def acknowledge_review():
+            import httpx
+
+            try:
+                token = await app_auth.get_installation_token(
+                    installation_id
+                )
+                comment_id = payload["comment"]["id"]
+                api = os.getenv(
+                    "MIRA_GITHUB_API_URL",
+                    "https://api.github.com",
+                ).rstrip("/")
+
+                url = (
+                    f"{api}/repos/{owner}/{repo}"
+                    f"/issues/comments/{comment_id}/reactions"
+                )
+
+                async with httpx.AsyncClient(timeout=10) as client:
+                    response = await client.post(
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {token}",
+                            "Accept": "application/vnd.github+json",
+                        },
+                        json={"content": "eyes"},
+                    )
+                    response.raise_for_status()
+
+            except Exception:
+                logger.warning(
+                    "Failed to acknowledge review request",
+                    exc_info=True,
+                )
+
         await run_pr_command(
             provider,
             owner,
@@ -687,6 +729,7 @@ async def handle_comment(
             bot_name,
             pr_title=payload["issue"].get("title", ""),
             user_id=payload["comment"]["user"].get("id"),
+            on_review_started=acknowledge_review,
         )
     except Exception:
         logger.exception("Error handling comment event")

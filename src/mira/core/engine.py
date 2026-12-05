@@ -877,6 +877,108 @@ class ReviewEngine:
             logger.warning("Overlap detection failed, continuing: %s", exc)
             return []
 
+    async def _post_ostapchenko_verdict(
+        self, pr_info: PRInfo, result: ReviewResult | None
+    ) -> None:
+        if self.dry_run or pr_info.platform != "github":
+            return
+
+        try:
+            title = "## ⚖️ Herr Ostapchenko's verdict"
+            lines = [title, ""]
+
+            if result is None:
+                lines += [
+                    "**❌ Review failed**",
+                    "",
+                    "No verdict could be reached.",
+                ]
+            else:
+                blockers = sum(
+                    c.severity == Severity.BLOCKER
+                    for c in result.comments
+                )
+                warnings = sum(
+                    c.severity == Severity.WARNING
+                    for c in result.comments
+                )
+                suggestions = sum(
+                    c.severity in (Severity.SUGGESTION, Severity.NITPICK)
+                    for c in result.comments
+                )
+
+                incomplete = bool(
+                    result.failed_chunks
+                    or result.security_failures
+                    or result.dependency_failures
+                    or result.skipped_paths
+                )
+
+                if (
+                    result.failed_chunks
+                    and result.total_chunks
+                    and len(result.failed_chunks) >= result.total_chunks
+                ):
+                    verdict = "❌ Review failed"
+                    message = "No reliable verdict could be reached."
+                elif blockers:
+                    verdict = "🛑 Changes required"
+                    message = "Address the blocking findings before merging."
+                elif incomplete:
+                    verdict = "⚠️ Review incomplete"
+                    message = "Some changes could not be fully reviewed."
+                elif result.skipped_reason or not result.reviewed_files:
+                    verdict = "⏭️ Review skipped"
+                    message = "No new verdict could be reached."
+                elif warnings or result.key_issues:
+                    verdict = "⚠️ Changes recommended"
+                    message = "Address the reported findings before merging."
+                elif suggestions:
+                    verdict = "💡 Suggestions available"
+                    message = "Consider the reported improvements."
+                else:
+                    verdict = "✅ No actionable findings"
+                    message = "No actionable issues were found in this review."
+
+                lines += [
+                    f"**{verdict}**",
+                    "",
+                    "| Severity | Findings |",
+                    "|---|---:|",
+                    f"| 🛑 Blockers | {blockers} |",
+                    f"| ⚠️ Warnings | {warnings} |",
+                    f"| 💡 Suggestions | {suggestions} |",
+                    "",
+                    f"**Files reviewed:** {result.reviewed_files}",
+                    "",
+                    message,
+                ]
+
+                if incomplete:
+                    lines += [
+                        "",
+                        "⚠️ Review coverage is incomplete.",
+                        "Retry with `@herr-ostapchenko review-rest`.",
+                    ]
+
+            lines += [
+                "",
+                "---",
+                f"Commit: `{pr_info.head_sha[:12]}`",
+                "",
+                "*Verdict applies to the latest review round. "
+                "AI-assisted review is not a guarantee of correctness.*",
+            ]
+
+            await self.provider.post_comment(
+                pr_info, "\\n".join(lines)
+            )
+        except Exception:
+            logger.warning(
+                "Failed to post Ostapchenko verdict",
+                exc_info=True,
+            )
+
     async def review_pr(self, pr_url: str) -> ReviewResult:
         """Fetch PR metadata, publish a check run, and run the review pipeline."""
         if not self.provider:
@@ -888,10 +990,13 @@ class ReviewEngine:
         run_id = await self._start_check(pr_info)
         try:
             result = await self._review_pr(pr_info)
-        except BaseException:
+        except BaseException as exc:
             await self._finish_check(pr_info, run_id, "failure", None)
+            if isinstance(exc, Exception):
+                await self._post_ostapchenko_verdict(pr_info, None)
             raise
         await self._finish_check(pr_info, run_id, self._check_status_key(result), result)
+        await self._post_ostapchenko_verdict(pr_info, result)
         return result
 
     async def _review_pr(self, pr_info: PRInfo) -> ReviewResult:

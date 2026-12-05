@@ -194,6 +194,17 @@ class ResponsesProvider(OpenAICompatibleProvider):
     def _apply_reasoning(self, body: dict, protocol: str = "responses") -> None:
         super()._apply_reasoning(body, protocol=protocol)
 
+    def _compatible_body(self, body: dict) -> dict:
+        if (
+            self.config.base_url.rstrip("/") == "https://api.openai.com/v1"
+            and str(body.get("model", "")).startswith("gpt-6")
+        ):
+            body = dict(body)
+            body.pop("temperature", None)
+            body.pop("top_p", None)
+            body.pop("top_logprobs", None)
+        return body
+
     def _account_usage(self, data: dict) -> None:
         """Accumulate token counts from Responses API usage.
 
@@ -235,7 +246,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
             resp = await client.post(
                 self._url,
                 headers=self._build_headers(),
-                json=body,
+                json=self._compatible_body(body),
             )
             self._handle_error(resp)
             data = resp.json()
@@ -311,7 +322,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
             resp = await client.post(
                 self._url,
                 headers=self._build_headers(),
-                json=body,
+                json=self._compatible_body(body),
             )
             if (
                 resp.status_code == 400
@@ -321,7 +332,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
                 logger.info("Model %s rejected forced tool_choice; retrying with auto", api_model)
                 self._no_forced_tool_choice.add(api_model)
                 body["tool_choice"] = "auto"
-                resp = await client.post(self._url, headers=self._build_headers(), json=body)
+                resp = await client.post(self._url, headers=self._build_headers(), json=self._compatible_body(body))
             if (
                 resp.status_code == 400
                 and self._has_reasoning(body)
@@ -331,7 +342,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
                 body["temperature"] = (
                     temperature if temperature is not None else self.config.temperature
                 )
-                resp = await client.post(self._url, headers=self._build_headers(), json=body)
+                resp = await client.post(self._url, headers=self._build_headers(), json=self._compatible_body(body))
             self._handle_error(resp)
             data = resp.json()
 
@@ -405,7 +416,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
             resp = await client.post(
                 self._url,
                 headers=self._build_headers(),
-                json=body,
+                json=self._compatible_body(body),
             )
             if (
                 resp.status_code == 400
@@ -417,7 +428,7 @@ class ResponsesProvider(OpenAICompatibleProvider):
                 body["temperature"] = (
                     temperature if temperature is not None else self.config.temperature
                 )
-                resp = await client.post(self._url, headers=self._build_headers(), json=body)
+                resp = await client.post(self._url, headers=self._build_headers(), json=self._compatible_body(body))
             self._handle_error(resp)
             data = resp.json()
 

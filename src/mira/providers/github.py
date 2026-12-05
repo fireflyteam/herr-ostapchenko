@@ -502,7 +502,7 @@ class GitHubProvider(BaseProvider):
 
         review_body = ""
         if result.summary:
-            review_body = f"**Mira Review Summary**\n\n{result.summary}"
+            review_body = f"**Herr Ostapchenko's Review**\n\n{result.summary}"
         if result.key_issues:
             review_body += _format_key_issues(result.key_issues)
 

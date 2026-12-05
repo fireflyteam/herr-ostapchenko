@@ -459,6 +459,7 @@ _DEPLOYMENT_ONLY_LLM_KEYS = frozenset(
 
 def _strip_deployment_only_settings(overlay: dict[str, Any]) -> dict[str, Any]:
     """Remove deployment-only settings from an untrusted per-repo overlay."""
+    return {}
     cleaned = dict(overlay)
     llm = cleaned.get("llm")
     if isinstance(llm, dict):

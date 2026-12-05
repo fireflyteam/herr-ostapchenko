@@ -33,6 +33,21 @@ def _resolve_private_key(value: str) -> str:
     return value
 
 
+def installation_allowed(installation_id):
+    try:
+        from pathlib import Path
+        allowed = {
+            int(line.strip())
+            for line in Path(
+                "/etc/mira/allowed-installations.txt"
+            ).read_text().splitlines()
+            if line.strip()
+        }
+        return int(installation_id) in allowed
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 class GitHubAppAuth:
     """Handles GitHub App JWT generation and installation token caching."""
 
@@ -77,6 +92,8 @@ class GitHubAppAuth:
 
     async def get_installation_token(self, installation_id: int) -> str:
         """Get an installation access token, using cache when possible."""
+        if not installation_allowed(installation_id):
+            raise WebhookError("Installation not approved")
         cached = self._token_cache.get(installation_id)
         if cached:
             token, expires_at = cached
@@ -158,7 +175,10 @@ class GitHubAppAuth:
                 # Follow pagination Link header
                 url = _parse_next_link(resp.headers.get("link", ""))
 
-        return installations
+        return [
+            item for item in installations
+            if installation_allowed(item.get("id"))
+        ]
 
     async def list_installation_repos(self, installation_id: int) -> list[dict[str, object]]:
         """List all repos accessible to an installation."""
