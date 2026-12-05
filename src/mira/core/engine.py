@@ -884,7 +884,7 @@ class ReviewEngine:
             return
 
         try:
-            title = "## ⚖️ Herr Ostapchenko's verdict"
+            title = "### ⚖️ Herr Ostapchenko's verdict"
             lines = [title, ""]
 
             if result is None:
@@ -970,9 +970,16 @@ class ReviewEngine:
                 "AI-assisted review is not a guarantee of correctness.*",
             ]
 
-            await self.provider.post_comment(
-                pr_info, "\n".join(lines)
+            updated = await self.provider.upsert_walkthrough_verdict(
+                pr_info,
+                WALKTHROUGH_MARKER,
+                "\n".join(lines),
             )
+
+            if not updated:
+                logger.warning(
+                    "Walkthrough not found; verdict was not posted"
+                )
         except Exception:
             logger.warning(
                 "Failed to post Ostapchenko verdict",

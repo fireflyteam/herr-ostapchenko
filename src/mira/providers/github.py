@@ -753,6 +753,58 @@ class GitHubProvider(BaseProvider):
         except Exception as e:
             raise ProviderError(f"Failed to find bot comment: {e}") from e
 
+    async def upsert_walkthrough_verdict(
+        self,
+        pr_info: PRInfo,
+        walkthrough_marker: str,
+        verdict: str,
+    ) -> bool:
+        token = await self._resolve_token()
+        gh = self._make_client(token)
+
+        start = "<!-- ostapchenko-verdict:start -->"
+        end = "<!-- ostapchenko-verdict:end -->"
+
+        @_retry_transient
+        def _update() -> bool:
+            repo = gh.get_repo(
+                f"{pr_info.owner}/{pr_info.repo}"
+            )
+            issue = repo.get_issue(pr_info.number)
+
+            for comment in issue.get_comments():
+                body = comment.body or ""
+
+                if walkthrough_marker not in body:
+                    continue
+
+                if comment.user.login.lower() != "herr-ostapchenko[bot]":
+                    continue
+
+                section = (
+                    f"{start}\n\n---\n\n"
+                    f"{verdict}\n\n{end}"
+                )
+
+                before, found, after = body.partition(start)
+
+                if found:
+                    _, closed, tail = after.partition(end)
+                    if not closed:
+                        return False
+                    updated = before + section + tail
+                else:
+                    updated = body.rstrip() + "\n\n" + section
+
+                if updated != body:
+                    comment.edit(updated)
+
+                return True
+
+            return False
+
+        return await asyncio.to_thread(_update)
+
     async def update_comment(self, pr_info: PRInfo, comment_id: int, body: str) -> None:
         token = await self._resolve_token()
         gh = self._make_client(token)
