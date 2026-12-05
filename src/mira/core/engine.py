@@ -971,7 +971,7 @@ class ReviewEngine:
             ]
 
             await self.provider.post_comment(
-                pr_info, "\\n".join(lines)
+                pr_info, "\n".join(lines)
             )
         except Exception:
             logger.warning(
